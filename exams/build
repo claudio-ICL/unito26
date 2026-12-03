@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Builds the paper of a session, its handout, its key and its Moodle import file.
+#
+#   exams/build 2026-12
+#
+# Writes paper/main.pdf, paper/handout.pdf, paper/key/main.pdf and paper/moodle/ under
+# exams/<session>/, and fails if a build fails, a reference is undefined, or the key typeset
+# with the paper differs from the key read from its TeX.
+set -euo pipefail
+
+session=${1:?usage: exams/build <session>, e.g. exams/build 2026-12}
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+directory="$root/exams/$session"
+[[ -d "$directory/paper" ]] || { echo "no paper in $directory" >&2; exit 1; }
+
+if [[ -f "$HOME/anaconda3/etc/profile.d/conda.sh" ]]; then
+    source "$HOME/anaconda3/etc/profile.d/conda.sh"
+    conda activate unito26
+fi
+python -c 'import sys; assert sys.version_info >= (3, 12), sys.version' \
+    || { echo "needs the environment unito26 (Python >= 3.12)" >&2; exit 1; }
+
+export TEXINPUTS=".:$root/exams:$root/documentation/tex/include//:"
+
+latex() {
+    local log="$1/$2.log"
+    (cd "$1" && latexmk -pdf -interaction=nonstopmode -halt-on-error "$2.tex" \
+        > /dev/null 2>&1) || { echo "failed: $log" >&2; exit 1; }
+    local undefined
+    undefined=$(grep -icE 'undefined (control sequence|reference|citation)|LaTeX Warning: Reference' \
+        "$log" || true)
+    [[ "$undefined" == 0 ]] || { echo "undefined references: $log" >&2; exit 1; }
+    echo "$1/$2.pdf"
+}
+
+python "$directory/paper.py"
+python "$directory/moodle.py"
+echo "$directory/paper/moodle/questions.xml"
+
+latex "$directory/paper" main
+latex "$directory/paper" handout
+latex "$directory/paper/key" main
+
+python - "$directory" <<'EOF'
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import paper
+typeset = [line.split()[1] for line in (paper.PAPER / "main.key").read_text().splitlines()]
+if typeset != paper.master_key():
+    sys.exit("the key typeset with the paper differs from the key read from its TeX")
+EOF
