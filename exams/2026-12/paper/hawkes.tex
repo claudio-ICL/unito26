@@ -1,0 +1,242 @@
+\begin{question}{6}
+\label{question.thinningBoundAfterTheJump}
+Alternative (i) is \codehl{OgataThinningHawkes} of the common code, line 386,
+alternative (ii) is \codehl{VariantQ9},
+which differs at line 388:
+a step starts its bound from \codehl{self.bound}, the intensity accepted at the end of the previous step,
+rather than from \codehl{self.total\_intensity}.
+\begin{lstlisting}[caption={\protect\codehl{VariantQ9}}]
+class VariantQ9(OgataThinningHawkes):
+    def __init__(self, params, rng=None):
+        super().__init__(params, rng)
+        self.bound = self.total_intensity
+
+    def step(self):
+        bound = self.bound
+        while True:
+            self._advance(-np.log(self.rng.random()) / bound)
+            accepted = self.total_intensity
+            if self.rng.random() * bound <= accepted:
+                self.bound = accepted
+                return self.time, self._draw_type_and_jump()
+            bound = accepted
+\end{lstlisting}
+Each counts the events of \codehl{HAWKES\_PARAM\_0} per second over $5 \times 10^{4}$ seconds,
+where the standard error of the rate is smaller than $0.03$.
+\begin{lstlisting}[caption={The rate of each alternative}]
+params = HAWKES_PARAM_0
+horizon = 5e4
+for simulator_class in (OgataThinningHawkes, VariantQ9):
+    simulator = simulator_class(params, rng=8)
+    count = sum(1 for _ in simulator.events(horizon))
+    print(round(count / horizon, 2))
+\end{lstlisting}
+Which statement holds?
+\begin{choices}
+ \correctchoice (i) prints a number close to 2,
+  and (ii) a number clearly below 2 and clearly above 0.8.
+ \choice Both print a number close to 2.
+ \choice (i) prints a number clearly below 2, and (ii) a number close to 2.
+ \choice (i) prints a number close to 2, and (ii) a number clearly above 2.
+ \choice Both print a number clearly below 2.
+ \choice (i) prints a number close to 2, and (ii) a number close to 0.8.
+\end{choices}
+\end{question}
+
+\begin{question}{7}
+\label{question.typeDrawnBeforeTheDecay}
+Alternative (i) is \codehl{ExponentialHawkes} of the common code,
+alternative (ii) is \codehl{VariantQ10},
+which moves the draw of the type and its jump, line 383,
+before the advance of the time, line 382.
+\begin{lstlisting}[caption={\protect\codehl{VariantQ10}}]
+class VariantQ10(ExponentialHawkes):
+    def step(self) -> tuple[float, int]:
+        beta = self.params.decay
+        excess = self.total_intensity - self._baseline_total
+        u1, u2 = self.rng.random(2)
+        wait_baseline = -np.log(u1) / self._baseline_total
+        if excess <= 0.0:
+            wait_excited = np.inf
+        else:
+            remaining = 1.0 + beta * np.log(u2) / excess
+            if remaining > 0.0:
+                wait_excited = -np.log(remaining) / beta
+            else:
+                wait_excited = np.inf
+        event_type = self._draw_type_and_jump()
+        self._advance(min(wait_baseline, wait_excited))
+        return self.time, event_type
+\end{lstlisting}
+Both start from the state \codehl{STATE} of \codehl{configurations.py},
+and their random generator is replaced by a stub
+that returns the numbers \codehl{UNIFORMS} of \codehl{configurations.py} in order.
+Take $\ln 2 \approx 0.693$.
+\begin{lstlisting}[caption={One step of each alternative}]
+params = HAWKES_PARAM_5
+for simulator_class in (ExponentialHawkes, VariantQ10):
+    simulator = simulator_class.from_state(params, STATE)
+    simulator.rng = Uniforms(UNIFORMS)
+    time, event_type = simulator.step()
+    print(event_type, simulator.decayed_counts.round(3).tolist())
+\end{lstlisting}
+What does the snippet print?
+\begin{choices}
+ \choice \codehl{1 [1.75, 1.5]} on both lines.
+ \choice \codehl{1 [1.75, 1.5]}, then \codehl{0 [2.75, 0.5]}.
+ \choice \codehl{1 [1.75, 1.5]}, then \codehl{0 [4.5, 1.0]}.
+ \choice \codehl{0 [2.75, 0.5]}, then \codehl{0 [2.25, 0.5]}.
+ \choice \codehl{0 [3.917, 0.833]}, then \codehl{0 [3.75, 0.833]}.
+ \correctchoice \codehl{1 [1.75, 1.5]}, then \codehl{0 [2.25, 0.5]}.
+\end{choices}
+\end{question}
+
+\begin{question}{7}
+\label{question.palmMeanOfTheTotalIntensity}
+A check of a simulator compares the mean of the total intensity
+$\totalIntensity = \mathbf{1}\transpose\intensity[ ]$ with the total rate $\totalRate$,
+reading the intensity at the events of a long path of \codehl{HAWKES\_PARAM\_0}.
+\begin{lstlisting}[caption={The total intensity at the events, before and after the jump}]
+params = HAWKES_PARAM_0
+horizon = 4e4
+path = np.array(list(ExponentialHawkes(params, rng=3).events(horizon)))
+times, types = path[:, 0], path[:, 1].astype(int)
+before = intensities_at_events(params, times, types).sum(axis=1)
+after = before + params.excitation.sum(axis=0)[types]
+print(round(len(times) / horizon, 1), round(before.mean(), 1),
+      round(after.mean(), 1))
+\end{lstlisting}
+What does the snippet print, approximately?
+\begin{choices}
+ \choice \codehl{2.0 2.0 3.2}
+ \choice \codehl{2.0 2.6 3.8}
+ \choice \codehl{2.0 0.9 2.1}
+ \correctchoice \codehl{2.0 2.9 4.1}
+ \choice \codehl{2.9 2.9 4.1}
+ \choice \codehl{2.0 4.1 5.3}
+\end{choices}
+\end{question}
+
+\begin{question}{6}
+\label{question.groundResidualsCannotSeeTheTypes}
+\codehl{HAWKES\_PARAM\_1} is \codehl{HAWKES\_PARAM\_0} with the rows of its excitation swapped.
+A path of \codehl{HAWKES\_PARAM\_0}
+is tested against each specification three times:
+through the residuals of the ground process, of the buys and of the sells.
+\begin{lstlisting}[caption={The ground process, the buys and the sells, under two kernels}]
+simulator = ExponentialHawkes(HAWKES_PARAM_0, rng=1)
+horizon = 2000.0
+path = np.array(list(simulator.events(horizon)))
+times, types = path[:, 0], path[:, 1].astype(int)
+for params in (HAWKES_PARAM_0, HAWKES_PARAM_1):
+    compensators = compensators_at_events(params, times, types)
+    ground = np.diff(compensators.sum(axis=1), prepend=0.0)
+    buys = np.diff(compensators[types == 0, 0], prepend=0.0)
+    sells = np.diff(compensators[types == 1, 1], prepend=0.0)
+    print(*(stats.kstest(x, "expon").pvalue > 0.01
+            for x in (ground, buys, sells)))
+\end{lstlisting}
+What does the snippet print?
+\begin{choices}
+ \choice \codehl{True True True} on both lines.
+ \correctchoice \codehl{True True True}, then \codehl{True False False}.
+ \choice \codehl{True True True}, then \codehl{False False False}.
+ \choice \codehl{True True True}, then \codehl{False True True}.
+ \choice \codehl{True True True}, then \codehl{True False True}.
+ \choice \codehl{True True True}, then \codehl{True True False}.
+\end{choices}
+\end{question}
+
+\begin{question}{6}
+\label{question.lookalikeKernelsOneSupercritical}
+\codehl{HAWKES\_PARAM\_3} and \codehl{HAWKES\_PARAM\_2}
+differ only in the excitation of the buys by the sells.
+\codehl{islice(iterable, n)} yields at most the first $n$ items of \codehl{iterable}, and draws no more.
+\begin{lstlisting}[caption={Two paths, each stopped at $10^{5}$ events}]
+horizon = 2500.0
+for params in (HAWKES_PARAM_3, HAWKES_PARAM_2):
+    simulator = ExponentialHawkes(params, rng=1)
+    events = simulator.events(horizon)
+    print(len(list(islice(events, 100_000))))
+\end{lstlisting}
+What does the snippet print?
+\begin{choices}
+ \choice About $10^{4}$ on both lines.
+ \choice $10^{5}$ on both lines.
+ \choice About $10^{4}$, then about $2.3 \times 10^{4}$.
+ \choice About $10^{4}$, then nothing: the second run does not end.
+ \correctchoice About $10^{4}$, then $10^{5}$.
+ \choice $10^{5}$, then about $10^{4}$.
+\end{choices}
+\end{question}
+
+\begin{question}{5}
+\label{question.buysWithNeitherImmigrantsNorExciters}
+The market buys of \codehl{HAWKES\_PARAM\_4} have no immigrants.
+\begin{lstlisting}[caption={The rate of each type}]
+params = HAWKES_PARAM_4
+horizon = 1e4
+events = ExponentialHawkes(params, rng=1).events(horizon)
+types = [event_type for _, event_type in events]
+print((np.bincount(types, minlength=2) / horizon).round(1))
+\end{lstlisting}
+What happens?
+\begin{choices}
+ \correctchoice It prints \codehl{[0.~~1.2]}.
+ \choice It prints \codehl{[0.~~0.9]}.
+ \choice It prints \codehl{[0.~~1.1]}.
+ \choice It prints \codehl{[0.~~1.8]}.
+ \choice The run does not end: the branching ratio is 1.5, and the intensity grows without bound.
+ \choice It raises \codehl{ValueError}: the branching ratio is not below 1.
+\end{choices}
+\end{question}
+
+\begin{question}{6}
+\label{question.balanceOfBuysAndSellsAgainstImmigrants}
+The share of the buys on a long path of \codehl{HAWKES\_PARAM\_5}.
+\begin{lstlisting}[caption={The share of the buys}]
+params = HAWKES_PARAM_5
+horizon = 2e4
+events = ExponentialHawkes(params, rng=5).events(horizon)
+types = np.array([event_type for _, event_type in events])
+print(round(np.mean(types == 0), 2))
+\end{lstlisting}
+What does the snippet print, up to a sampling error of a few thousandths?
+\begin{choices}
+ \choice \codehl{0.25}
+ \choice \codehl{0.52}
+ \correctchoice \codehl{0.6}
+ \choice \codehl{0.32}
+ \choice \codehl{0.4}
+ \choice \codehl{1.5}
+\end{choices}
+\end{question}
+
+\begin{question}{7}
+\label{question.expectedStateAtTheEndOfTheLongPath}
+The path of question~\ref{question.balanceOfBuysAndSellsAgainstImmigrants} is simulated again,
+and its state is read at the horizon $s = 2 \times 10^{4}$.
+\begin{lstlisting}[caption={The state at the horizon}]
+params = HAWKES_PARAM_5
+horizon = 2e4
+simulator = ExponentialHawkes(params, rng=5)
+last, z = 0.0, np.zeros(params.dimension)
+for time, _ in simulator.events(horizon):
+    last, z = time, simulator.decayed_counts.copy()
+z = z * np.exp(-params.decay * (horizon - last))
+print(z.round(3).tolist())
+\end{lstlisting}
+It prints \codehl{[0.301, 0.041]}.
+The simulation is let run for another $\forecastHorizon = 0.4$ seconds.
+What is the expected state at $s + \forecastHorizon$, given the path up to $s$, to two decimals?
+To four digits,
+$e^{-0.2} = 0.8187$, $e^{-0.8} = 0.4493$ and $e^{-1} = 0.3679$.
+\begin{choices}
+ \choice $(0.20, 0.06)$
+ \choice $(0.28, 0.42)$
+ \choice $(0.96, 0.57)$
+ \correctchoice $(0.36, 0.30)$
+ \choice $(0.14, 0.02)$
+ \choice $(0.52, 0.53)$
+\end{choices}
+\end{question}

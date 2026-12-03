@@ -1,0 +1,47 @@
+\subsection*{The code: \texttt{common.py}}
+
+Messages, with their constructors.
+\commoncode{common.py}{messages}
+
+The aggregate book.
+\commoncode{common.py}{book}
+
+A run of the book over messages.
+\commoncode{common.py}{run}
+
+Rolling sums over the window $(t - w, t]$.
+\commoncode{common.py}{vwap}
+
+The idealised flow, which turns an event of a Hawkes process into a message of one share.
+\commoncode{common.py}{idealised}
+
+The Hawkes process: its state, its exact step, its thinning step,
+and the intensities and compensators at the events of a path.
+\commoncode{common.py}{hawkes}
+
+\subsection*{The configurations: \texttt{configurations.py}}
+
+Three helpers that are not the package's:
+the class \codehl{HawkesParams}, which holds a Hawkes specification and checks nothing,
+a stand-in for the random generator that returns given uniforms in order,
+and the traded size and value of each message of a stream.
+\commoncode{configurations.py}{helpers}
+
+The initial book and the stream.
+\commoncode{configurations.py}{book}
+As price ladders,
+\begin{center}
+ $\mathcal{B}_0$: \quad
+ bid $100 \times 4$, $99 \times 6$, $98 \times 5$;
+ \quad
+ ask $102 \times 3$, $103 \times 5$, $105 \times 4$.
+\end{center}
+
+The book of the idealised flow,
+bid $100 \times 2$, $99 \times 3$, $98 \times 3$;
+ask $101 \times 1$, $102 \times 3$, $103 \times 3$.
+\commoncode{configurations.py}{idealised}
+
+The Hawkes specifications, the state $\decayedCounts$ and the uniforms.
+\commoncode{configurations.py}{hawkes}
+\clearpage

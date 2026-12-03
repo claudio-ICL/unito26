@@ -1,0 +1,325 @@
+\begin{question}{6}
+\label{question.microPriceTowardsTheThinSide}
+The micro-price $\microPrice$ of the book, line 140, is compared with a size-weighted mid,
+on $\mathcal{B}_4$.
+A buy market order for 5 shares is then applied to $\mathcal{B}_4$,
+and its sweep cost $\sweepCost(5)$ is read off what it traded.
+\begin{lstlisting}[caption={A size-weighted mid, and a sweep}]
+def weighted_mid(book):
+    bid, ask = book.best_bid_price, book.best_ask_price
+    b, a = book.best_bid_size, book.best_ask_size
+    return (bid * b + ask * a) / (b + a)
+
+book = AggregateBook.from_levels(B0_BIDS, B0_ASKS)
+run(book, STREAM[:4])
+micro, weighted, mid = book.micro_price, weighted_mid(book), book.mid_price
+book.apply(market_order(4.5, 5, BUY))
+sweep_cost = book.last_traded_value / 5 - mid
+print(round(micro, 2), round(weighted, 2), round(sweep_cost, 2))
+\end{lstlisting}
+What does the snippet print?
+\begin{choices}
+ \choice \codehl{101.67 101.33 0.6}
+ \choice \codehl{101.33 101.33 5.5}
+ \correctchoice \codehl{101.33 101.67 1.1}
+ \choice \codehl{101.67 101.67 1.1}
+ \choice \codehl{101.5 101.5 102.6}
+ \choice \codehl{101.33 101.67 0.6}
+\end{choices}
+\end{question}
+
+\begin{question}{6}
+\label{question.sizeIsNotVolume}
+After each message,
+\codehl{book.last\_traded\_size} is the number of shares the message traded,
+and zero for a withdrawal.
+The snippet below also sums the decreases of the size at the best bid.
+\begin{lstlisting}[caption={Decreases of the best size against the traded size}]
+book = AggregateBook.from_levels(B0_BIDS, B0_ASKS)
+drops, traded = 0, 0
+before = book.best_bid_size
+for message in STREAM:
+    book.apply(message)
+    drops += max(before - book.best_bid_size, 0)
+    before = book.best_bid_size
+    traded += book.last_traded_size
+print(drops, traded)
+\end{lstlisting}
+What does the snippet print?
+\begin{choices}
+ \choice \codehl{19 19}
+ \choice \codehl{5 5}
+ \choice \codehl{4 19}
+ \choice \codehl{5 6}
+ \correctchoice \codehl{5 19}
+ \choice \codehl{5 21}
+\end{choices}
+\end{question}
+
+\begin{question}{7}
+\label{question.eligibleBidsWalkedFromTheLowest}
+Alternative (i) is \codehl{AggregateBook} of the common code,
+alternative (ii) is \codehl{VariantQ3},
+which replaces the walk of lines 158 to 178:
+it fills the eligible prices of the opposite side in increasing order of price,
+then rests any remainder at the limit price.
+The snippet applies two sell orders at 99, each on a book $\mathcal{B}_4$ of its own,
+with each alternative.
+\begin{lstlisting}[caption={\protect\codehl{VariantQ3}}]
+class VariantQ3(AggregateBook):
+    def submit(self, message):
+        remaining, d, p = message.size, message.direction, message.price
+        side = self.levels_map(-d)
+        eligible = [price for price in side if price * d <= p * d]
+        for price in sorted(eligible):
+            if remaining == 0:
+                break
+            traded = min(remaining, side[price])
+            remaining -= traded
+            self.set_size(-d, price, side[price] - traded)
+        if remaining > 0:
+            self.set_size(d, p, self.size_at(d, p) + remaining)
+\end{lstlisting}
+\begin{lstlisting}[caption={Two sell orders at 99, with each alternative}]
+for book_class in (AggregateBook, VariantQ3):
+    for q in (12, 3):
+        book = book_class.from_levels(B0_BIDS, B0_ASKS)
+        run(book, STREAM[:4])
+        book.apply(limit_order(4.5, q, 99, SELL))
+        print(q, book.best_bid_price, book.best_bid_size,
+              book.best_ask_price)
+\end{lstlisting}
+What does the snippet print?
+\begin{choices}
+ \correctchoice (i) prints \codehl{12 98 5 99}, then \codehl{3 100 2 102};
+  (ii) prints \codehl{12 98 5 99}, then \codehl{3 101 1 102}.
+ \choice (i) and (ii) print \codehl{12 98 5 99}, then \codehl{3 100 2 102}.
+ \choice (i) prints \codehl{12 98 5 99}, then \codehl{3 101 1 102};
+  (ii) prints \codehl{12 98 5 99}, then \codehl{3 100 2 102}.
+ \choice (i) and (ii) print \codehl{12 98 5 99}, then \codehl{3 101 1 102}.
+ \choice (i) prints \codehl{12 98 5 99}, then \codehl{3 100 2 102};
+  (ii) raises \codehl{RuntimeError}: the dictionary changes size while it is iterated.
+ \choice (i) prints \codehl{12 98 5 99}, then \codehl{3 100 2 102};
+  (ii) prints \codehl{12 98 5 102}, then \codehl{3 101 1 102}.
+\end{choices}
+\end{question}
+
+\begin{question}{7}
+\label{question.fillsPricedAtTheIncomingOrder}
+A trader buys 5 shares at limit 103 at time $t_b$ and sells them at limit 98 at time $t_s$,
+both orders merged by time into \codehl{STREAM};
+the snippet prints the change in cash, in currency, for $(t_b, t_s) = (4.5, 4.6)$ and $(4.5, 6.5)$.
+Alternative (i) is \codehl{AggregateBook} of the common code;
+(ii), \codehl{VariantQ4}, differs at line 169 alone,
+where it records the traded value at the limit price rather than at the price filled.
+\begin{lstlisting}[caption={\protect\codehl{VariantQ4}}]
+class VariantQ4(AggregateBook):
+    def submit(self, message: Message) -> None:
+        remaining = message.size
+        direction = message.direction
+        limit_price = message.price
+        last_fill_price = None
+        fill_count = traded_size = traded_value = 0
+        while remaining > 0:
+            best = self.best_price(-direction)
+            if best is None or best * direction > limit_price * direction:
+                break
+            resting = self.size_at(-direction, best)
+            traded = min(remaining, resting)
+            remaining -= traded
+            self.set_size(-direction, best, resting - traded)
+            last_fill_price = best
+            fill_count += 1
+            traded_size += traded
+            traded_value += traded * limit_price
+        self.last_fill_count = fill_count
+        self.last_traded_size = traded_size
+        self.last_traded_value = traded_value
+        rest_price = self.resting_price(limit_price, last_fill_price)
+        if remaining > 0 and rest_price is not None:
+            resting = self.size_at(direction, rest_price) + remaining
+            self.set_size(direction, rest_price, resting)
+\end{lstlisting}
+\begin{lstlisting}[caption={A round trip, with each alternative}]
+def round_trip(book_class, t_buy, t_sell):
+    buy = limit_order(t_buy, 5, 103, BUY)
+    sell = limit_order(t_sell, 5, 98, SELL)
+    messages = sorted(STREAM + (buy, sell), key=lambda m: m.time)
+    book = book_class.from_levels(B0_BIDS, B0_ASKS)
+    value = 0
+    for message in messages:
+        book.apply(message)
+        if message == buy:
+            value -= book.last_traded_value
+        if message == sell:
+            value += book.last_traded_value
+    return round(value * TICK_SIZE, 2)
+for book_class in (AggregateBook, VariantQ4):
+    print(round_trip(book_class, 4.5, 4.6), round_trip(book_class, 4.5, 6.5))
+\end{lstlisting}
+What does the snippet print?
+\begin{choices}
+ \choice (i) and (ii) print \codehl{-0.12 -0.2}.
+ \choice (i) and (ii) print \codehl{-0.25 -0.25}.
+ \choice (i) prints \codehl{-0.05 -0.15}; (ii) prints \codehl{-0.25 -0.25}.
+ \choice (i) prints \codehl{0.12 0.2}; (ii) prints \codehl{0.25 0.25}.
+ \choice (i) prints \codehl{-0.12 -0.12}; (ii) prints \codehl{-0.25 -0.25}.
+ \correctchoice (i) prints \codehl{-0.12 -0.2}; (ii) prints \codehl{-0.25 -0.25}.
+\end{choices}
+\end{question}
+
+\begin{question}{6}
+\label{question.priceTestWithoutTheDirection}
+Alternative (i) is \codehl{AggregateBook} of the common code,
+alternative (ii) is \codehl{VariantQ5},
+which differs at line 160 alone:
+its price test compares \codehl{best} with \codehl{limit\_price} without the factor \codehl{direction}.
+Both fold the stream from $\mathcal{B}_0$.
+\begin{lstlisting}[caption={\protect\codehl{VariantQ5}}]
+class VariantQ5(AggregateBook):
+    def submit(self, message: Message) -> None:
+        remaining = message.size
+        direction = message.direction
+        limit_price = message.price
+        last_fill_price = None
+        fill_count = traded_size = traded_value = 0
+        while remaining > 0:
+            best = self.best_price(-direction)
+            if best is None or best > limit_price:
+                break
+            resting = self.size_at(-direction, best)
+            traded = min(remaining, resting)
+            remaining -= traded
+            self.set_size(-direction, best, resting - traded)
+            last_fill_price = best
+            fill_count += 1
+            traded_size += traded
+            traded_value += traded * best
+        self.last_fill_count = fill_count
+        self.last_traded_size = traded_size
+        self.last_traded_value = traded_value
+        rest_price = self.resting_price(limit_price, last_fill_price)
+        if remaining > 0 and rest_price is not None:
+            resting = self.size_at(direction, rest_price) + remaining
+            self.set_size(direction, rest_price, resting)
+\end{lstlisting}
+\begin{lstlisting}[caption={The first message after which the two books differ}]
+book = AggregateBook.from_levels(B0_BIDS, B0_ASKS)
+book_variant = VariantQ5.from_levels(B0_BIDS, B0_ASKS)
+for k, message in enumerate(STREAM, start=1):
+    book.apply(message)
+    book_variant.apply(message)
+    if (book.bids, book.asks) != (book_variant.bids, book_variant.asks):
+        print(k)
+        break
+else:
+    print("never")
+\end{lstlisting}
+What does the snippet print?
+\begin{choices}
+ \choice \codehl{1}
+ \correctchoice \codehl{4}
+ \choice \codehl{2}
+ \choice \codehl{3}
+ \choice \codehl{6}
+ \choice \codehl{never}
+\end{choices}
+\end{question}
+
+\begin{question}{6}
+\label{question.idealisedLimitBuyAtAFullTouch}
+An \codehl{IdealisedFlow} places each event as a message of one share,
+by its method \codehl{\_place}, line 278,
+on a book whose sizes are at most \codehl{UNIFORM\_DEPTH}, the $\uniformDepth$ of the idealised book.
+The method \codehl{\_consumable\_touch(book, d, time)} returns \codehl{book.best\_price(d)},
+unless the assumption of the idealised flow is breached.
+\begin{lstlisting}[caption={Three limit buys}]
+flow = IdealisedFlow(None, UNIFORM_DEPTH)
+book = AggregateBook.from_levels(IDEALISED_BIDS, IDEALISED_ASKS)
+prices = []
+for time in (1.0, 2.0, 3.0):
+    message = flow._place(book, EventType.LIMIT_BUY, time)
+    book.apply(message)
+    prices.append(message.price)
+print(prices, book.best_bid_price, book.best_bid_size,
+      book.best_ask_price, book.best_ask_size)
+\end{lstlisting}
+What does the snippet print?
+\begin{choices}
+ \choice \codehl{[100, 100, 101] 100 4 102 3}
+ \choice \codehl{[100, 100, 100] 100 5 101 1}
+ \choice \codehl{[100, 99, 99] 100 3 101 1}
+ \correctchoice \codehl{[100, 101, 101] 101 1 102 3}
+ \choice \codehl{[100, 101, 102] 100 3 102 2}
+ \choice It raises \codehl{AssumptionBreach} at the second event.
+\end{choices}
+\end{question}
+
+\begin{question}{6}
+\label{question.vwapWindowAtATiedTimestamp}
+The function \codehl{trades} returns, for each message of the stream,
+its time, the size it traded and the value it traded, zero where it traded nothing.
+The NumPy function \codehl{np.searchsorted(a, v, side="right")},
+used by \codehl{window\_start}, line 231,
+returns, for each entry of \codehl{v},
+the number of entries of the sorted array \codehl{a} that are less than or equal to it.
+\begin{lstlisting}[caption={A rolling VWAP over a window of two seconds}]
+book = AggregateBook.from_levels(B0_BIDS, B0_ASKS)
+times, volume, value = trades(book, STREAM)
+start = window_start(times, 2.0)
+vwap = _quotient(rolling_sum(start, value), rolling_sum(start, volume))
+row = np.searchsorted(times, 8.0, side="right") - 1
+print(round(vwap[row], 2))
+\end{lstlisting}
+What does the snippet print?
+\begin{choices}
+ \choice \codehl{101.0}
+ \choice \codehl{nan}
+ \choice \codehl{99.0}
+ \choice \codehl{101.06}
+ \correctchoice \codehl{100.45}
+ \choice \codehl{45.91}
+\end{choices}
+\end{question}
+
+\begin{question}{6}
+\label{question.spreadsRefoldedFromEmpty}
+The spread after every message of a stream can be read off one fold,
+or off a fold of each prefix of the stream from $\mathcal{B}_0$.
+The two functions below are timed on streams of $n = 250$, $500$ and $1000$ messages,
+limit orders and withdrawals at the five prices nearest each touch,
+so that the book never holds more than a few prices.
+\begin{lstlisting}[caption={Two series of spreads}]
+def spreads_i(messages):
+    spreads = []
+    for k in range(1, len(messages) + 1):
+        book = AggregateBook.from_levels(B0_BIDS, B0_ASKS)
+        run(book, messages[:k])
+        spreads.append(book.spread)
+    return spreads
+
+def spreads_ii(messages):
+    book = AggregateBook.from_levels(B0_BIDS, B0_ASKS)
+    spreads = []
+    for message in messages:
+        book.apply(message)
+        spreads.append(book.spread)
+    return spreads
+\end{lstlisting}
+Which statement holds?
+\begin{choices}
+ \choice The two lists are equal, and \codehl{spreads\_i} is the slower
+  by a factor about the same at every $n$.
+ \correctchoice The two lists are equal, and \codehl{spreads\_i} is the slower
+  by a factor that about doubles with each doubling of $n$.
+ \choice The two lists are equal, and \codehl{spreads\_i} is the slower
+  by a factor that about quadruples with each doubling of $n$.
+ \choice \codehl{spreads\_i} is the faster:
+  \codehl{run} records nothing, whereas \codehl{spreads\_ii} reads the spread after every message.
+ \choice The two lists differ by one position:
+  the first entry of \codehl{spreads\_i} is the spread of $\mathcal{B}_0$.
+ \choice The two lists differ:
+  \codehl{from\_levels} keeps \codehl{B0\_BIDS} and \codehl{B0\_ASKS} as the dictionaries of its book,
+  so that each fold of \codehl{spreads\_i} starts from the book the previous one left.
+\end{choices}
+\end{question}

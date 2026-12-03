@@ -1,0 +1,23 @@
+The common part is a simplified version of the code
+that we implemented and discussed in class, hereafter referred to as ``the package''.
+All mechanisms are the same. The code is printed to aid your memory,
+with the line numbers by which a question names a line.
+All questions of the exam are based on this simplified code.
+
+Prices are integer counts of ticks, as in the package.
+A side of a book is written as its occupied levels, price $\times$ size, best first.
+$\mathcal{B}_k$ is the book after the first $k$ messages of \codehl{STREAM},
+applied to $\mathcal{B}_0$:
+in code, \codehl{AggregateBook.from\_levels(B0\_BIDS, B0\_ASKS)}
+followed by \codehl{run(book, STREAM[:k])}.
+The snippets run after the lines below.
+\begin{lstlisting}[caption={The standing imports}, numbers=none]
+from itertools import islice
+
+import numpy as np
+from scipy import stats
+
+from common import *
+from common import _quotient
+from configurations import *
+\end{lstlisting}
